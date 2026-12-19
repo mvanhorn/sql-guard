@@ -1,0 +1,49 @@
+name: Action inputs demo (sql-sop#139)
+on:
+  push:
+    branches: [demo/129-action-inputs]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  action-inputs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create a small dbt project
+        run: |
+          mkdir -p demo_dbt/models
+          printf "name: demo\nversion: '1.0.0'\nconfig-version: 2\nprofile: demo\nmodel-paths: ['models']\n" > demo_dbt/dbt_project.yml
+          printf "SELECT id FROM {{ ref('stg_orders') }} LIMIT 10;\n" > demo_dbt/models/m.sql
+
+      - name: Run the Action with dbt, format and output
+        uses: ./
+        with:
+          paths: demo_dbt/models
+          dbt: 'true'
+          format: sarif
+          output: 'sql sop results.sarif'
+
+      - name: Check the SARIF file
+        run: |
+          python3 - <<'PY'
+          import json
+          doc = json.load(open("sql sop results.sarif"))
+          assert doc["version"] == "2.1.0", doc["version"]
+          ids = [r["ruleId"] for r in doc["runs"][0]["results"]]
+          print("SARIF 2.1.0, rule ids:", ids)
+          assert "DBT001" in ids, ids
+          PY
+
+      - name: Run the Action with default inputs (dbt off, terminal output)
+        uses: ./
+        with:
+          paths: demo_dbt/models
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sql-sop-sarif
+          path: sql sop results.sarif
